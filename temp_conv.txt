@@ -1,0 +1,277 @@
+  /** 获取当前用户的所有会话列�?*/
+  async getConversations(): Promise<ConversationItem[]> {
+    if (!this.currentUser) return [];
+    const rows = await DatabaseHelper.queryConversations(this.currentUser.id);
+    const conversations: ConversationItem[] = [];
+    for (const row of rows) {
+      const peerId = (row['fromUserId'] as string) === this.currentUser.id
+        ? (row['toUserId'] as string) : (row['fromUserId'] as string);
+      // 获取对方用户信息
+      const userRow = await DatabaseHelper.queryUserById(peerId);
+      const peerName = userRow ? ((userRow['nickname'] as string) || (userRow['userName'] as string)) : '未知用户';
+      const peerAvatar = userRow ? ((userRow['avatar'] as string) || '') : '';
+      conversations.push(new ConversationItem(
+        peerId,
+        peerName,
+        peerAvatar,
+        row['content'] as string,
+        row['timestamp'] as number
+      ));
+    }
+    return conversations;
+  }
+
+  /** 获取某个用户的所有帖子（用于用户主页�?*/
+  async getPostsByUser(userId: string): Promise<FoodPostClass[]> {
+    const rows = await DatabaseHelper.queryPostsByAuthor(userId);
+    return rows.map((row) => DB.toPost(row));
+  }
+
+  /** 通过ID获取用户信息 */
+  async getUserById(userId: string): Promise<UserClass | null> {
+    const row = await DatabaseHelper.queryUserById(userId);
+    if (!row) return null;
+    return DB.toUser(row);
+  }
+
+  // ── 搜索与筛�?──
+
+  async searchPosts(keyword: string): Promise<FoodPostClass[]> {
+    const all = await this.getPosts();
+    if (!keyword || keyword.trim() === '') {
+      return all;
+    }
+    const kw = keyword.trim().toLowerCase();
+    return all.filter((p) =>
+      p.title.toLowerCase().includes(kw) ||
+      p.description.toLowerCase().includes(kw) ||
+      p.location.toLowerCase().includes(kw) ||
+      p.tags.some((t) => t.toLowerCase().includes(kw)) ||
+      p.category.toLowerCase().includes(kw)
+    );
+  }
+
+  async filterByCategory(category: string): Promise<FoodPostClass[]> {
+    const all = await this.getPosts();
+    if (!category || category === '全部') {
+      return all;
+    }
+    return all.filter((p) => p.category === category);
+  }
+
+  /**
+   * 获取地图聚合数据：按位置去重，取最高赞笔记为封面，计算综合平均评分
+   * 评分计算：每个笔记的发布者评�?+ 该笔记所有评价的评分，全部取平均
+   * @param minLikes 最低点赞数筛选，0 = 全部
+   */
+  async getMapShops(minLikes: number = 0): Promise<ShopMarkerClass[]> {
+    const all = await this.getPosts();
+    // 一次查询所有评价，�?postId 分组
+    const allReviews = await DatabaseHelper.queryAllReviewsRaw();
+    const reviewMap = new Map<string, ReviewStats>();
+    for (const r of allReviews) {
+      const pid = r['postId'] as string;
+      const rating = r['rating'] as number;
+      if (!reviewMap.has(pid)) {
+        reviewMap.set(pid, new ReviewStats());
+      }
+      const entry = reviewMap.get(pid)!;
+      entry.count++;
+      entry.total += rating;
+    }
+
+    // 筛选有定位的帖�?
+    const located = all.filter((p) => p.latitude !== 0 && p.longitude !== 0);
+    const key = (p: FoodPostClass): string =>
+      `${p.latitude.toFixed(5)},${p.longitude.toFixed(5)}`;
+    const groups = new Map<string, FoodPostClass[]>();
+    for (const p of located) {
+      const k = key(p);
+      if (!groups.has(k)) {
+        groups.set(k, []);
+      }
+      groups.get(k)!.push(p);
+    }
+    const shops: ShopMarkerClass[] = [];
+    groups.forEach((posts: FoodPostClass[]) => {
+      // 取最高赞笔记
+      let bestPost = posts[0];
+      for (const p of posts) {
+        if (p.likes > bestPost.likes) {
+          bestPost = p;
+        }
+      }
+      // 最低点赞筛�?
+      if (bestPost.likes < minLikes) {
+        return;
+      }
+      // 综合平均评分：每个笔记的发布评分 + 所有评价评�?
+      let totalRatingSum = 0;
+      let totalRatingCount = 0;
+      for (const p of posts) {
+        totalRatingSum += p.rating;
+        totalRatingCount++;
+        const reviewStats = reviewMap.get(p.id);
+        if (reviewStats) {
+          totalRatingSum += reviewStats.total;
+          totalRatingCount += reviewStats.count;
+        }
+      }
+      // 按点赞量降序排列 postIds
+      const sortedPosts = [...posts].sort((a, b) => b.likes - a.likes);
+      const shop = new ShopMarkerClass();
+      shop.shopName = bestPost.location;
+      shop.latitude = bestPost.latitude;
+      shop.longitude = bestPost.longitude;
+      shop.coverImage = (bestPost.imageSrcs.length > 0 ? bestPost.imageSrcs[0] : bestPost.imageSrc) as string;
+      shop.avgRating = totalRatingCount > 0 ? Math.round((totalRatingSum / totalRatingCount) * 10) / 10 : 0;
+      shop.totalLikes = bestPost.likes;
+      shop.postCount = posts.length;
+      shop.bestPostId = bestPost.id;
+      shop.category = bestPost.category;
+      shop.postIds = sortedPosts.map((p) => p.id);
+      shops.push(shop);
+    });
+    return shops;
+  }
+
+  /**
+   * 获取地图笔记列表（不聚合，每条笔记独立显示）
+   * @param minLikes 最小点赞数筛�?
+   */
+  async getMapPosts(minLikes: number = 0): Promise<FoodPostClass[]> {
+    const all = await this.getPosts();
+    return all.filter((p) => p.latitude !== 0 && p.longitude !== 0 && p.likes >= minLikes);
+  }
+}
+
+// ── 评价统计辅助�?──
+class ReviewStats {
+  count: number = 0;
+  total: number = 0;
+}
+
+/** 点赞操作结果 */
+class LikeResult {
+  liked: boolean;
+  likes: number;
+
+  constructor(liked: boolean, likes: number) {
+    this.liked = liked;
+    this.likes = likes;
+  }
+}
+
+// ── ValuesBucket 构造器 ──
+class DB {
+  static user(id: string, userName: string, password: string, nickname: string,
+    isFirstLogin: boolean = true): relationalStore.ValuesBucket {
+    return {
+      id: id, userName: userName, password: password, nickname: nickname,
+      avatar: '', bio: '', tastePreferences: '[]', department: '', gender: '',
+      postCount: 0, likedCount: 0, fanCount: 0, followCount: 0, isFirstLogin: isFirstLogin ? 1 : 0
+    };
+  }
+
+  static post(p: FoodPostClass): relationalStore.ValuesBucket {
+    return DB.postValues(p.id, p.title, p.description, p.imageSrc as string,
+      p.location, p.category, p.price, p.rating, p.authorId, p.authorName, p.timestamp, p.tags,
+      p.latitude, p.longitude, p.locationAddress);
+  }
+
+  static postValues(id: string, title: string, description: string, imageSrc: string,
+    location: string, category: string, price: string, rating: number, authorId: string,
+    authorName: string, timestamp: number, tags: string[],
+    latitude: number = 0, longitude: number = 0,
+    locationAddress: string = ''): relationalStore.ValuesBucket {
+    return {
+      id: id, title: title, description: description, imageSrc: imageSrc,
+      location: location, category: category, price: price, rating: rating,
+      authorId: authorId, authorName: authorName,
+      timestamp: timestamp, tags: JSON.stringify(tags),
+      latitude: latitude, longitude: longitude, likes: 0,
+      locationAddress: locationAddress
+    };
+  }
+
+  static review(r: ReviewClass): relationalStore.ValuesBucket {
+    return DB.reviewValues(r.id, r.postId, r.userId, r.userName, r.avatar,
+      r.rating, r.content, r.timestamp);
+  }
+
+  static reviewValues(id: string, postId: string, userId: string, userName: string,
+    avatar: string, rating: number, content: string,
+    timestamp: number): relationalStore.ValuesBucket {
+    return {
+      id: id, postId: postId, userId: userId, userName: userName,
+      avatar: avatar, rating: rating, content: content, timestamp: timestamp
+    };
+  }
+
+  static toPost(row: relationalStore.ValuesBucket): FoodPostClass {
+    let tags: string[] = [];
+    const tagsRaw = row['tags'] as string;
+    if (tagsRaw) {
+      try {
+        tags = JSON.parse(tagsRaw) as string[];
+      } catch (_) {
+        tags = [];
+      }
+    }
+    // 解析图片列表
+    let imageSrcs: string[] = [];
+    const imageRaw = row['imageSrc'] as string;
+    if (imageRaw) {
+      try {
+        const parsed: Object = JSON.parse(imageRaw) as Object;
+        imageSrcs = Array.isArray(parsed) ? parsed as string[] : [imageRaw];
+      } catch (_) {
+        imageSrcs = [imageRaw];
+      }
+    }
+    const post = new FoodPostClass(
+      row['id'] as string, row['title'] as string, row['description'] as string,
+      imageSrcs.length > 0 ? imageSrcs[0] : '', row['location'] as string, row['category'] as string,
+      row['price'] as string, row['authorId'] as string, row['authorName'] as string,
+      row['timestamp'] as number, tags,
+      (row['latitude'] as number) || 0, (row['longitude'] as number) || 0
+    );
+    post.rating = (row['rating'] as number) || 0;
+    post.likes = (row['likes'] as number) || 0;
+    post.locationAddress = (row['locationAddress'] as string) || '';
+    post.imageSrcs = imageSrcs;
+    return post;
+  }
+
+  static toReview(row: relationalStore.ValuesBucket): ReviewClass {
+    return new ReviewClass(
+      row['id'] as string, row['postId'] as string, row['userId'] as string,
+      row['userName'] as string, row['rating'] as number,
+      row['content'] as string, row['timestamp'] as number,
+      (row['avatar'] as string) || ''
+    );
+  }
+
+  static toUser(row: relationalStore.ValuesBucket): UserClass {
+    const u = new UserClass(
+      row['id'] as string, row['userName'] as string, row['password'] as string,
+      (row['nickname'] as string) || undefined
+    );
+    u.avatar = (row['avatar'] as string) || '';
+    u.bio = (row['bio'] as string) || '';
+    const tp = row['tastePreferences'] as string;
+    if (tp) {
+      try { u.tastePreferences = JSON.parse(tp) as string[]; } catch (_) { u.tastePreferences = []; }
+    }
+    u.department = (row['department'] as string) || '';
+    u.gender = (row['gender'] as string) || '';
+    u.postCount = (row['postCount'] as number) || 0;
+    u.likedCount = (row['likedCount'] as number) || 0;
+    u.fanCount = (row['fanCount'] as number) || 0;
+    u.followCount = (row['followCount'] as number) || 0;
+    u.isFirstLogin = (row['isFirstLogin'] as number) === 1;
+    return u;
+  }
+}
+
+export default DataService.getInstance();

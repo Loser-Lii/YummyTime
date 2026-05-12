@@ -1,0 +1,67 @@
+{
+  "app": {
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "C:\\Users\\Loser-Li\\.ohos\\config\\default_YummyTime_tFJra971yPz7rbREt767F01CKIqx_Pl8XtTPxdw_bZ0=.cer",
+          "keyAlias": "debugKey",
+          "keyPassword": "0000001BC86F39D67768B0AC5C4DA0492DD26D5CC04B8D085407EF04126A0B2FFFB39F657B0A7950AEED69",
+          "profile": "C:\\Users\\Loser-Li\\.ohos\\config\\default_YummyTime_tFJra971yPz7rbREt767F01CKIqx_Pl8XtTPxdw_bZ0=.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "C:\\Users\\Loser-Li\\.ohos\\config\\default_YummyTime_tFJra971yPz7rbREt767F01CKIqx_Pl8XtTPxdw_bZ0=.p12",
+          "storePassword": "0000001B48EFFD4C8C706D59E3E888C7DDF242F699F7DFC40A132669EEDEDD7B0B9854CEB174DFFECE956C"
+        }
+      }
+    ],
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "targetSdkVersion": "6.1.0(23)",
+        "compatibleSdkVersion": "6.1.0(23)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug"
+      },
+      {
+        "name": "release"
+      }
+    ],
+    "capabilities": [
+      {
+        "bundleName": "com.example.yummytime",
+        "config": [
+          {
+            "name": "Map Kit",
+            "capability": "com.huawei.service.mapkit"
+          }
+        ]
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    }
+  ]
+}

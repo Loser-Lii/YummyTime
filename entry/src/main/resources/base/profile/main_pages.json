@@ -1,0 +1,20 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/LoginPage",
+    "pages/RegisterPage",
+    "pages/MainPage",
+    "pages/PostDetailPage",
+    "pages/CreateEditPostPage",
+    "pages/ProfileEditPage",
+    "pages/MapPickerPage",
+    "pages/MapPage",
+    "pages/FanListPage",
+    "pages/FollowListPage",
+    "pages/UserProfilePage",
+    "pages/ChatPage",
+    "pages/LikesReceivedPage",
+    "pages/NewFollowersPage",
+    "pages/CommentsPage"
+  ]
+}

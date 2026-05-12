@@ -1,0 +1,191 @@
+              .objectFit(ImageFit.Cover)
+          } else {
+            Text(review.userName.charAt(0).toUpperCase())
+              .fontSize('12fp')
+              .fontColor(Color.White)
+              .fontWeight(FontWeight.Bold)
+              .width('32vp')
+              .height('32vp')
+              .lineHeight('32vp')
+              .borderRadius('16vp')
+              .backgroundColor('#EB7142')
+              .textAlign(TextAlign.Center)
+          }
+        }
+        .onClick(() => {
+          if (DataService.isLoggedIn() && DataService.currentUser!.id === review.userId) {
+            // 本人 �?返回并切�?�?Tab
+            AppStorage.setOrCreate('switchToTab', 4);
+            router.back();
+          } else {
+            AppStorage.setOrCreate('targetUserId', review.userId);
+            router.pushUrl({
+              url: 'pages/UserProfilePage',
+              params: { userId: review.userId }
+            });
+          }
+        })
+
+        Column() {
+          // 昵称 + 星级
+          Row({ space: '6vp' }) {
+            Text(review.userName)
+              .fontSize('13fp')
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#1A1A1A')
+            Row({ space: '1vp' }) {
+              ForEach([1, 2, 3, 4, 5], (star: number) => {
+                Text(star <= review.rating ? '�? : '�?)
+                  .fontSize('11fp')
+                  .fontColor(star <= review.rating ? '#EB7142' : '#D9D9D9')
+              })
+            }
+          }
+
+          // 评价时间
+          Text(this.formatTime(review.timestamp))
+            .fontSize('10fp')
+            .fontColor('#BFBFBF')
+            .margin({ top: '2vp' })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .margin({ left: '10vp' })
+
+        Blank()
+
+        // 删除按钮（仅本人�?
+        if (DataService.isLoggedIn() &&
+          DataService.currentUser!.id === review.userId) {
+          Text('删除')
+            .fontSize('11fp')
+            .fontColor('#FF4D4F')
+            .padding({ left: '6vp', right: '6vp', top: '2vp', bottom: '2vp' })
+            .onClick(async () => {
+              const ok = await DataService.deleteReview(this.post!.id, review.id);
+              if (ok) {
+                await this.loadPost();
+                promptAction.showToast({ message: '评价已删�?, duration: 1500 });
+              }
+            })
+        }
+      }
+      .width('100%')
+
+      // 评价内容（如果有�?
+      if (review.content.trim() !== '') {
+        Text(review.content)
+          .fontSize('14fp')
+          .fontColor('#333333')
+          .lineHeight('20vp')
+          .width('100%')
+          .margin({ top: '8vp', left: '42vp' })
+      }
+
+      // 点赞
+      Row({ space: '3vp' }) {
+        Image(this.likedReviewIds.has(review.id)
+          ? $r('app.media.like')
+          : $r('app.media.unlike'))
+          .width('14vp')
+          .height('14vp')
+        Text(this.getReviewLikes(review.id).toString())
+          .fontSize('11fp')
+          .fontColor(this.likedReviewIds.has(review.id) ? '#EB7142' : '#BFBFBF')
+      }
+      .margin({ top: '8vp' })
+      .alignSelf(ItemAlign.End)
+      .onClick(() => {
+        this.toggleReviewLike(review.id);
+      })
+    }
+    .width('100%')
+    .padding({ left: '16vp', right: '16vp', top: '12vp', bottom: '12vp' })
+    .border({ width: { bottom: '0.5vp' }, color: '#F5F5F5' })
+  }
+
+  // ══════�?底部三栏 ══════�?
+  @Builder
+  BottomBar() {
+    Row() {
+      // 左：评价输入�?
+      Row({ space: '6vp' }) {
+        Image($r('app.media.pencil'))
+          .width('16vp')
+          .height('16vp')
+          .fillColor('#BFBFBF')
+        Text('写评价�?)
+          .fontSize('13fp')
+          .fontColor('#BFBFBF')
+      }
+      .width('55%')
+      .height('36vp')
+      .padding({ left: '12vp' })
+      .backgroundColor('#F5F5F5')
+      .borderRadius('18vp')
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        if (!DataService.isLoggedIn()) {
+          promptAction.showToast({ message: '请先登录', duration: 2000 });
+          return;
+        }
+        if (this.isAuthor()) {
+          promptAction.showToast({ message: '不能评价自己的笔记哦', duration: 2000 });
+          return;
+        }
+        this.showReviewPanel = true;
+      })
+
+      Blank()
+
+      // 右区：我要去 | 点赞
+      Row({ space: '10vp' }) {
+        // 我要�?
+        Row({ space: '4vp' }) {
+          Image($r('app.media.go'))
+            .width('18vp')
+            .height('18vp')
+            .fillColor('#595959')
+          Text('我要�?)
+            .fontSize('13fp')
+            .fontColor('#595959')
+        }
+        .onClick(() => {
+          router.pushUrl({
+            url: 'pages/MapPage',
+            params: {
+              'centerLat': this.post!.latitude,
+              'centerLng': this.post!.longitude,
+              'centerName': this.post!.location
+            }
+          });
+        })
+
+        // 分隔�?
+        Divider()
+          .vertical(true)
+          .height('16vp')
+          .strokeWidth('0.8vp')
+          .color('#E8E8E8')
+
+        // 帖子点赞
+        Row({ space: '3vp' }) {
+          Image(this.isPostLiked ? $r('app.media.like') : $r('app.media.unlike'))
+            .width('18vp')
+            .height('18vp')
+          Text(this.post!.likes.toString())
+            .fontSize('12fp')
+            .fontColor(this.isPostLiked ? '#EB7142' : '#595959')
+        }
+        .hitTestBehavior(HitTestMode.Block)
+        .onClick(() => {
+          this.togglePostLike();
+        })
+      }
+    }
+    .width('100%')
+    .height('52vp')
+    .padding({ left: '16vp', right: '16vp' })
+    .backgroundColor('#FFFFFF')
+    .border({ width: { top: '0.5vp' }, color: '#F0F0F0' })
+  }
+}
