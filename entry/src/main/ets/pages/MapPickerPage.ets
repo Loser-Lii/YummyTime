@@ -127,6 +127,24 @@ struct MapPickerPage {
     }
   }
 
+  private async packSnapshot(controller: map.MapComponentController): Promise<ArrayBuffer> {
+    const pixelMap: image.PixelMap = await controller.snapshot();
+    try {
+      const packer: image.ImagePacker = image.createImagePacker();
+      try {
+        const packingOption: image.PackingOption = {
+          format: 'image/jpeg',
+          quality: 95
+        };
+        return await packer.packing(pixelMap, packingOption);
+      } finally {
+        await packer.release();
+      }
+    } finally {
+      await pixelMap.release();
+    }
+  }
+
   async confirmLocation(): Promise<void> {
     let pos = this.mapController?.getCameraPosition();
     if (!pos || !pos.target) {
@@ -138,20 +156,15 @@ struct MapPickerPage {
     let snapshotPath: string = '';
     if (this.mapController) {
       try {
-        let pixelMap = await this.mapController.snapshot();
-        let packer = image.createImagePacker();
-        let packingOption: image.PackingOption = {
-          format: 'image/jpeg',
-          quality: 95
-        };
-        let data = await packer.packing(pixelMap, packingOption);
-        let context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-        let filePath = `${context.cacheDir}/map_snap_${Date.now()}.jpg`;
-        let file = fs.openSync(filePath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY);
-        fs.writeSync(file.fd, data);
-        fs.closeSync(file);
-        packer.release();
-        pixelMap.release();
+        const data: ArrayBuffer = await this.packSnapshot(this.mapController);
+        const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+        const filePath: string = `${context.cacheDir}/map_snap_${Date.now()}.jpg`;
+        const file: fs.File = await fs.open(filePath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY);
+        try {
+          await fs.write(file.fd, data);
+        } finally {
+          await fs.close(file);
+        }
         snapshotPath = filePath;
       } catch (e) {
         console.error('[MapPicker] snapshot failed:', JSON.stringify(e));
